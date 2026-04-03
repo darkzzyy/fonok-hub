@@ -5,6 +5,7 @@ local UIS          = game:GetService("UserInputService")
 local TS           = game:GetService("TweenService")
 local Lighting     = game:GetService("Lighting")
 local HS           = game:GetService("HttpService")
+local TextChatService = game:GetService("TextChatService")
 local LP           = Players.LocalPlayer
 local G = {
 	NS=60, CS=30, DAS=150, DAD=0.2, IJ_GravityPercent=20, IJ_HopPower=12,
@@ -33,6 +34,8 @@ local G = {
 	brainrotLeftBtn=nil, brainrotRightBtn=nil,
 	-- Medusa Mode (Juels TP)
 	medusaModeEnabled=false, medusaModeSetVisual=nil,
+	-- Taunt spam
+	tauntSpamEnabled=false, tauntLoop=nil,
 }
 -- FIX 1: Added AutoTP keybind to KB table
 local KB = {
@@ -156,7 +159,7 @@ local C = {
 local DEFAULT_MOB_BTNS = {
 	"Speed","Float","Auto Steal","Drop Brainrot", "Auto Left","Auto Right",
 	"Auto Play Left","Auto Play Right",
-	"Bat Aimbot","Auto Swing","Infinite Jump","TP Down","No Cam Collision","Auto TP","Medusa Mode"
+	"Bat Aimbot","Auto Swing","Infinite Jump","TP Down","No Cam Collision","Auto TP","Medusa Mode","Taunt Spam"
 }
 local mobBtnEnabled = {}
 for _,id in ipairs(DEFAULT_MOB_BTNS) do mobBtnEnabled[id]=true end
@@ -1037,6 +1040,43 @@ local function stopAutoSteal()
 	if G_autoStealConn then G_autoStealConn:Disconnect(); G_autoStealConn = nil end
 	isStealing = false; G.isStealing = false; ResetProgressBar()
 end
+-- ===== TAUNT SPAM =====
+local function sendTauntMessage()
+	pcall(function()
+		local generalChannel = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+		if generalChannel then
+			generalChannel:SendAsync("/fonok hub")
+			return
+		end
+	end)
+	pcall(function()
+		local ReplicatedStorage = game:GetService("ReplicatedStorage")
+		local sayRequest = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+		if sayRequest then
+			sayRequest = sayRequest:FindFirstChild("SayMessageRequest")
+			if sayRequest then
+				sayRequest:FireServer("/fonok hub", "All")
+			end
+		end
+	end)
+end
+local function startTauntSpam()
+	if G.tauntLoop then return end
+	G.tauntSpamEnabled = true
+	G.tauntLoop = task.spawn(function()
+		while G.tauntSpamEnabled do
+			sendTauntMessage()
+			task.wait(0.5)
+		end
+	end)
+end
+local function stopTauntSpam()
+	G.tauntSpamEnabled = false
+	if G.tauntLoop then
+		task.cancel(G.tauntLoop)
+		G.tauntLoop = nil
+	end
+end
 local gui=Instance.new("ScreenGui")
 gui.Name="K7MiniHub"; gui.ResetOnSpawn=false; gui.DisplayOrder=10; gui.Parent=LP:WaitForChild("PlayerGui")
 local StealBar = Instance.new("Frame", gui)
@@ -1163,6 +1203,7 @@ local function saveConfig()
 		floatEnabled=G.floatEnabled,noCamCollision=G.noCamCollisionEnabled,floatStuds=G.FLOAT_STUDS,
 		mobBtnEnabled=mobBtnSave,mobileMode=G.mobileMode, apOffsets=AP_Offsets, aprOffsets=APR_Offsets,
 		medusaMode=G.medusaModeEnabled,
+		tauntSpam=G.tauntSpamEnabled,
 	})) end)
 end
 local buildWPOffsetPanel
@@ -1447,7 +1488,6 @@ local function buildTeleportSection()
 	do
 		local btn=Instance.new("TextButton",scrollFrame); btn.Size=UDim2.new(1,-12,0,BH); btn.Position=UDim2.new(0,6,0,yPos)
 		btn.BackgroundColor3=C.CARD; btn.BorderSizePixel=0; btn.Text=""; addCorner(btn,6); addStroke(btn,C.BORDER,1,0.2)
-		-- PATCHED: AutoTP keybind badge
 		local xOff=6
 		if not G.isMobile then
 			local badge=Instance.new("TextLabel",btn); badge.Size=UDim2.new(0,24,0,16); badge.Position=UDim2.new(0,5,0.5,-8)
@@ -1590,6 +1630,17 @@ local function buildDefenseSection()
 	local ij,ijVis=makeSimpleToggle("Infinite Jump",function(on) G.infJumpEnabled=on; if on then startInfiniteJump() else stopInfiniteJump() end end)
 	G.infJumpSetVisual=function(s) G.infJumpEnabled=s; ijVis(s) end
 end
+local function buildTauntSection()
+	makeSection("TAUNT")
+	local tauntBtn,tauntVis=makeSimpleToggle("Taunt Spam",function(on)
+		if on then
+			startTauntSpam()
+		else
+			stopTauntSpam()
+		end
+	end)
+	G.tauntSetVisual=function(s) G.tauntSpamEnabled=s; tauntVis(s) end
+end
 local function buildVisualSection()
 	makeSection("VISUAL")
 	local nc,ncVis=makeSimpleToggle("No Cam Collision",function(on) if on then enableNoCameraCollision() else disableNoCameraCollision() end end)
@@ -1607,6 +1658,7 @@ buildMovementSection()
 buildTeleportSection()
 buildAutoSection()
 buildDefenseSection()
+buildTauntSection()
 buildVisualSection()
 local function buildProgressBar()
 	local pbFrame=Instance.new("Frame",gui); pbFrame.Size=UDim2.new(0,240,0,52); pbFrame.Position=UDim2.new(0,16,0,700)
@@ -1805,7 +1857,6 @@ if G.isMobile then
 	G.autoStealSetVisual=function(s) if _orig then _orig(s) end; msb.Visible=s end
 	if G.autoGrabEnabled then msb.Visible=true end
 end
--- PATCHED: Added AutoTP keybind handler
 UIS.InputBegan:Connect(function(input,gpe)
 	if gpe then return end
 	if G.waitingForKey then
@@ -2146,6 +2197,20 @@ local function buildMobileGUI()
 			b.MouseButton1Click:Connect(function() doClick(); b.BackgroundColor3=G.medusaModeEnabled and C.MOB_ON or C.CARD2 end)
 			linkPlus(plus,"Medusa Mode","Medusa Mode",doClick,function() return G.medusaModeEnabled end)
 		end},
+		{id="Taunt Spam",build=function()
+			local function doClick()
+				if G.tauntSpamEnabled then
+					stopTauntSpam()
+				else
+					startTauntSpam()
+				end
+				if G.tauntSetVisual then G.tauntSetVisual(G.tauntSpamEnabled) end
+			end
+			if savedDetached["Taunt Spam"] then makeFloatingBtn("Taunt Spam","Taunt Spam",doClick,function() return G.tauntSpamEnabled end); return end
+			local b,plus=mkMobBtn("Taunt Spam"); b.BackgroundColor3=G.tauntSpamEnabled and C.MOB_ON or C.CARD2
+			b.MouseButton1Click:Connect(function() doClick(); b.BackgroundColor3=G.tauntSpamEnabled and C.MOB_ON or C.CARD2 end)
+			linkPlus(plus,"Taunt Spam","Taunt Spam",doClick,function() return G.tauntSpamEnabled end)
+		end},
 	}
 	rebuildMobPanel=function()
 		for _,ch in ipairs(mobScroll:GetChildren()) do if not ch:IsA("UIListLayout") and not ch:IsA("UIPadding") then ch:Destroy() end end
@@ -2261,6 +2326,10 @@ local function loadConfig()
 	if cfg.apOffsets then for i=1,4 do if cfg.apOffsets[i] then AP_Offsets[i]=cfg.apOffsets[i] end end end
 	if cfg.aprOffsets then for i=1,4 do if cfg.aprOffsets[i] then APR_Offsets[i]=cfg.aprOffsets[i] end end end
 	if cfg.medusaMode~=nil then G.medusaModeEnabled=cfg.medusaMode end
+	if cfg.tauntSpam~=nil then
+		G.tauntSpamEnabled = cfg.tauntSpam
+		if G.tauntSpamEnabled then startTauntSpam() else stopTauntSpam() end
+	end
 	if cfg.mobBtnEnabled then
 		for _,id in ipairs(DEFAULT_MOB_BTNS) do if cfg.mobBtnEnabled[id]~=nil then mobBtnEnabled[id]=cfg.mobBtnEnabled[id] end end
 		if rebuildMobPanel then rebuildMobPanel() end
@@ -2298,10 +2367,11 @@ local function loadConfig()
 		if G.optimizerSetVisual then G.optimizerSetVisual(G.optimizerEnabled) end
 		if G.ultraModeSetVisual then G.ultraModeSetVisual(G.ultraModeEnabled) end
 		if G.removeAccSetVisual then G.removeAccSetVisual(G.removeAccessoriesEnabled) end
+		if G.tauntSetVisual then G.tauntSetVisual(G.tauntSpamEnabled) end
 	end)
 end
 loadConfig()
-print("K7 Mini Hub")
+print("K7 Mini Hub + Taunt Spam loaded")
 RunService.Stepped:Connect(function()
 	for _,p in ipairs(Players:GetPlayers()) do
 		if p~=LP and p.Character then
